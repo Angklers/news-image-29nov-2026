@@ -1,26 +1,14 @@
-"""The World in One Day - Sunday, 29 November 2026 (v2).
+"""The World in One Day - Sunday, 29 November 2026 (v3).
 
-A program that draws one newspaper front page summing up the world's
-news of Sunday 29 November 2026 and writes it to /output/entry.png
-(or $MAKEFUN_OUTPUT_DIR/entry.png).
-
-Python 3.13 standard library only. No network, no clock, no randomness:
-two runs write byte-identical output. The PNG is encoded by hand
-(zlib + struct). All text is drawn with a stroke font defined below
-(Hershey-style single-stroke glyphs designed from scratch for this
-page), rendered as line segments, so letters stay smooth when the
-image is shrunk to ~300 px. The page is drawn at twice the output
-resolution and downsampled with a 2x2 box average.
-
-Contents: 38 dated stories (12 lead cards with drawn scenes + 26
-one-line items), 10 regions, 14 fields, a UTC timeline, a world map
-with numbered pins, a DATE CHECK box, a HOW SURE legend and a
-sources footer. Verification badges: CONFIRMED / REPORTED / CLAIM /
-ONGOING. The 1,246 drones figure is labelled CLAIM throughout, with
-an explicit correction (the overnight Kyiv barrage was 113 drones).
-Two list items carry their true dates in the line (Kuwait, 26 Nov;
-Hera/Dimorphos photos, 7 Nov).
-"""
+Layout rewrite of v2 for legibility ("neatness over story count"):
+26 dated stories (12 lead cards + 14 one-line items, down from 38),
+no drawn scenes, no timeline strip, larger fonts and leading,
+10 px card padding / 10 px gaps / 16 px outer margins, tracked
+masthead, simplified map (12 numbered pins, no city labels),
+4-item DATE CHECK. Same engine as v2: Python 3.13 stdlib only,
+no network, no clock, no randomness, hand-encoded PNG, stroke font,
+2x supersampling, deterministic (two runs byte-identical).
+""" 
 
 import os
 import struct
@@ -174,13 +162,13 @@ def adv_units(ch):
     return ADV.get(ch, 9)
 
 
-def text_width(text, cap):
+def text_width(text, cap, spacing=0):
     """Width in output px of text drawn at cap height `cap`."""
     s = cap / 10.0
-    return sum(adv_units(ch) * s for ch in text) - s
+    return sum(adv_units(ch) * s + spacing for ch in text) - s - spacing
 
 
-def wrap_text(text, cap, max_width):
+def wrap_text(text, cap, max_width, spacing=0):
     """Greedy word wrap. Returns a list of lines that fit max_width."""
     lines = []
     for raw in text.split("\n"):
@@ -188,7 +176,7 @@ def wrap_text(text, cap, max_width):
         line = ""
         for word in words:
             trial = word if not line else line + " " + word
-            if text_width(trial, cap) <= max_width or not line:
+            if text_width(trial, cap, spacing) <= max_width or not line:
                 line = trial
             else:
                 lines.append(line)
@@ -324,26 +312,39 @@ class Canvas:
                 for (ax, ay), (bx, by) in zip(pts, pts[1:]):
                     self.line(ax, ay, bx, by, color, t)
 
-    def draw_text(self, x, y, text, cap, color, weight=0):
+    def draw_text(self, x, y, text, cap, color, weight=0, spacing=0):
         cx = x
         s = cap / 10.0
         for ch in text:
             self.draw_char(int(round(cx)), y, ch, cap, color, weight)
-            cx += adv_units(ch) * s
+            cx += adv_units(ch) * s + spacing
         return int(round(cx))
 
-    def draw_text_center(self, cx, y, text, cap, color, weight=0):
-        self.draw_text(int(cx - text_width(text, cap) // 2), y, text, cap, color, weight)
+    def draw_text_center(self, cx, y, text, cap, color, weight=0, spacing=0):
+        self.draw_text(int(cx - text_width(text, cap, spacing) // 2), y, text,
+                       cap, color, weight, spacing)
 
-    def draw_text_right(self, rx, y, text, cap, color, weight=0):
-        self.draw_text(int(rx - text_width(text, cap)), y, text, cap, color, weight)
+    def draw_text_right(self, rx, y, text, cap, color, weight=0, spacing=0):
+        self.draw_text(int(rx - text_width(text, cap, spacing)), y, text,
+                       cap, color, weight, spacing)
 
-    def draw_block(self, x, y, text, cap, color, max_width, leading=None, weight=0):
+    def draw_text_tracked(self, cx, y, text, cap, color, weight=0, spacing=3):
+        """Centred text with extra letter-spacing (masthead)."""
+        total = text_width(text, cap, spacing)
+        x = int(cx - total // 2)
+        s = cap / 10.0
+        for ch in text:
+            self.draw_char(int(round(x)), y, ch, cap, color, weight)
+            x += adv_units(ch) * s + spacing
+        return int(round(x))
+
+    def draw_block(self, x, y, text, cap, color, max_width, leading=None,
+                   weight=0, spacing=0):
         """Wrapped left-aligned block. Returns the y below the block."""
         lh = leading if leading is not None else int(cap * 1.3) + 1
         yy = y
-        for line in wrap_text(text, cap, max_width):
-            self.draw_text(x, yy, line, cap, color, weight)
+        for line in wrap_text(text, cap, max_width, spacing):
+            self.draw_text(x, yy, line, cap, color, weight, spacing)
             yy += lh
         return yy
 
@@ -576,10 +577,9 @@ PINS = {
 
 # ---------------------------------------------------------------- data
 REGIONS = [
-    ("EUROPE", 12, BLUE), ("MIDDLE EAST", 9, RED), ("OCEANIA", 5, TEAL),
-    ("E. ASIA", 3, MAGENTA), ("N. AMERICA", 2, GREEN), ("S. ASIA", 2, AMBER),
-    ("SE ASIA", 2, PINK), ("AFRICA", 1, BROWN), ("LATIN AM.", 1, LIME),
-    ("SPACE", 1, SLATE),
+    ("EUROPE", 10, BLUE), ("MIDDLE EAST", 5, RED), ("OCEANIA", 3, TEAL),
+    ("E. ASIA", 2, MAGENTA), ("N. AMERICA", 2, GREEN), ("S. ASIA", 1, AMBER),
+    ("SE ASIA", 2, PINK), ("LATIN AM.", 1, LIME),
 ]
 REGION_COLOR = {name: color for name, _, color in REGIONS}
 
@@ -591,120 +591,99 @@ BADGE_COLOR = {"CONFIRMED": GREEN, "REPORTED": BLUE, "CLAIM": ORANGE,
 CARDS = [
     (1, "TAIPEI, TAIWAN", "ELECTION", "E. ASIA", "vote",
      "TAIWAN VOTES NUCLEAR BACK",
-     "Referendum passes 7,434,677 Yes to 4,557,768 No (62%). KMT wins 11 of 22 mayor races.",
-     "Taiwan CEC via CNA, Reuters", ["CONFIRMED"]),
+     "Yes wins 7,434,677 to 4,557,768 (62%). KMT takes 11 of 22 mayor races.",
+     "Taiwan CEC, Reuters", ["CONFIRMED"]),
     (2, "MADRID, SPAIN", "ELECTION", "EUROPE", "vote",
      "SPAIN VOTES IN SNAP ELECTION",
-     "38.7m voters, polls 09:00-20:00 CET, 350 seats at stake; 176 needed for a majority.",
+     "38.7m voters, polls 09:00-20:00 CET. 350 seats at stake; 176 for a majority.",
      "Reuters, El Pais", ["ONGOING"]),
     (3, "BEIJING, CHINA", "POLITICS", "E. ASIA", "city",
      "CHINA: REUNIFICATION 'CANNOT BE STOPPED'",
-     "Beijing responds to Taiwan vote on Sunday, its first reaction to the election result.",
+     "Beijing's first reaction to the Taiwan vote, issued on Sunday.",
      "Reuters", ["CONFIRMED"]),
     (4, "MOE BYE, MYANMAR", "CONFLICT", "SE ASIA", "blast",
      "MYANMAR WEDDING STRIKE KILLS 21",
-     "Air strike hits a wedding in Moe Bye: 21 dead including 5 children; 35+ hurt.",
+     "Air strike hits a wedding in Moe Bye: 21 dead, 5 of them children; 35+ hurt.",
      "AFP, BBC, Al Jazeera", ["REPORTED"]),
     (5, "ASADABAD, AFGHANISTAN", "DISASTER", "S. ASIA", "blast",
      "SCHOOL BLAST IN KUNAR KILLS 10, HURTS 110",
-     "Mine-explosives depot beside a school explodes in Asadabad; most of the hurt are children.",
-     "AP, ANI, local officials", ["CONFIRMED"]),
+     "Depot blast beside a school in Asadabad; most of the 110 hurt are children.",
+     "AP, ANI, officials", ["CONFIRMED"]),
     (6, "STRAIT OF HORMUZ", "MARITIME", "MIDDLE EAST", "sea",
      "THREE SHIPS HIT IN HORMUZ ON SUNDAY",
-     "UKMTO: three ships hit by unknown projectiles; all crew safe and the ships sail on.",
+     "UKMTO: three ships hit by unknown projectiles; all crew safe, ships sail on.",
      "UKMTO via Reuters", ["REPORTED"]),
     (7, "KYIV / NIZHYN, UKRAINE", "CONFLICT", "EUROPE", "drone",
-     "TEN KILLED IN UKRAINE; RUSSIA CLAIMS 1,246 DRONES",
-     "Drone strikes kill at least 10 civilians, 7 in Nizhyn. The 1,246 downed is a Russian CLAIM.",
-     "AP; Russian Defence Ministry", ["CONFIRMED", "CLAIM"]),
+     "TEN KILLED IN UKRAINE; RUSSIA CLAIMS 1,246",
+     "Strikes kill 10 civilians, 7 in Nizhyn. The 1,246 figure is a Russian CLAIM.",
+     "AP; Russia Def. Min.", ["CONFIRMED", "CLAIM"]),
     (8, "LOS ANGELES, USA", "DISASTER", "N. AMERICA", "quake",
      "M5.0 QUAKE RATTLES LOS ANGELES",
-     "M5.0 off Manhattan Beach at 09:30 PT, biggest since 2014; 40+ aftershocks, no major damage.",
+     "M5.0 off Manhattan Beach at 09:30 PT, biggest since 2014; 40+ aftershocks.",
      "USGS, CNN", ["CONFIRMED"]),
     (9, "GAZA CITY, GAZA", "HUMANITARIAN", "MIDDLE EAST", "city",
      "GAZA BURIES TWO MSF STAFF; TOLL HITS 17",
-     "Two MSF guards killed at a Gaza City clinic are buried; MSF's Gaza death toll reaches 17.",
+     "Two MSF guards killed at a Gaza clinic are buried; MSF Gaza toll now 17.",
      "MSF, AP, Reuters", ["CONFIRMED"]),
     (10, "MELBOURNE, AUSTRALIA", "POLITICS", "OCEANIA", "vote",
      "VICTORIA COALITION OUSTS LABOR AFTER 12 YEARS",
-     "Coalition wins Victoria, ending 12 years of Labor; Wilson first woman premier elected.",
-     "Xinhua, ABC News, 7NEWS", ["CONFIRMED"]),
+     "Coalition ends 12 years of Labor rule; Wilson first woman premier elected.",
+     "Xinhua, ABC, 7NEWS", ["CONFIRMED"]),
     (11, "HAMBURG, GERMANY", "LAW", "EUROPE", "city",
      "TRIBUNAL REJECTS ARGENTINA'S FALKLANDS OIL BID",
-     "ITLOS votes 18-3 against Argentina's bid to halt Sea Lion oil; drilling starts in Mar 2027.",
-     "Reuters, UN News, CNN", ["CONFIRMED"]),
+     "ITLOS rejects Argentina's bid 18-3; Sea Lion oil drilling starts in Mar 2027.",
+     "Reuters, UN News", ["CONFIRMED"]),
     (12, "NEW YORK, USA", "ECONOMY", "N. AMERICA", "market",
-     "BLACK FRIDAY ONLINE SALES HIT $13.1BN",
-     "US Black Friday online sales hit a record $13.1bn, up 11.1% and above Adobe's forecast.",
-     "Adobe Analytics via Reuters", ["CONFIRMED"]),
+     "BLACK FRIDAY SALES HIT $13.1BN",
+     "Black Friday online sales hit a record $13.1bn, up 11.1% on last year.",
+     "Adobe via Reuters", ["CONFIRMED"]),
 ]
 
 # "Also on Sunday": (number, city, headline, source, badge).
 LIST_ITEMS = [
-    (13, "Jerusalem", "Netanyahu offers Eisenkot rotation deal", "Reuters", "REPORTED"),
-    (14, "Kuwait City", "Two Italians killed by drone debris, 26 Nov", "CNN", "REPORTED"),
-    (15, "Mexico City", "Albanese reaches Mexico after Costa Rica bar", "Reuters", "CONFIRMED"),
-    (16, "Gulf of Aden", "Hijackers quit ship, 19 crew safe", "UKMTO", "CONFIRMED"),
-    (17, "Blue Nile", "Sudan army retakes Samsour", "Sudan Tribune", "CLAIM"),
-    (18, "London", "Pensions dept confirms deliberate cyberattack", "Reuters", "CONFIRMED"),
-    (19, "Bangkok", "WHO: measles gaps leave Asia exposed", "WHO", "CONFIRMED"),
-    (20, "Istanbul", 'Halk TV "destroyed", owner says; 9 held', "BBC", "REPORTED"),
-    (21, "Moscow", "460 drones target Moscow, airports shut", "AFP", "REPORTED"),
-    (22, "Gaza City", "Hamas: Israel tried to kill al-Hayya's son", "AFP", "CLAIM"),
-    (23, "Gaza City", "Seven killed across Gaza on Friday", "AFP", "REPORTED"),
-    (24, "Strait of Hormuz", "Iran claims it downed enemy drone", "Fars", "CLAIM"),
-    (25, "Bologna", "Davis Cup final: Italy vs Spain today", "ATP", "ONGOING"),
-    (26, "Liverpool", "Derby day: Everton-Liverpool, Arsenal-City", "LiveScore", "ONGOING"),
-    (27, "Manchester", "Man Utd thrashed 4-0; Real Madrid fall 1-2", "LiveScore", "REPORTED"),
-    (28, "Sydney", "Storms flood Australia's east coast", "9News", "REPORTED"),
-    (29, "Sydney", "Bondi hero receives Cross of Valour", "Reuters", "CONFIRMED"),
-    (30, "Canberra", "IMF: Australia growth to slow to 1.6%", "7NEWS", "REPORTED"),
-    (31, "Mumbai", "Akasa Air extends Saudi flight suspension", "ANI", "REPORTED"),
-    (32, "Tokyo", "Dialogue urges bigger MDB lending", "ANI", "REPORTED"),
-    (33, "Space", "Hera shows Dimorphos crater, photos 7 Nov", "ESA", "REPORTED"),
-    (34, "London", "AI may crack encryption, experts warn", "Guardian", "REPORTED"),
-    (35, "Dubai", "Durov warns iPhone users on old iOS", "Telegram", "REPORTED"),
-    (36, "Kyiv", "Zelensky confirms sea-drone strike sank warship", "AP", "REPORTED"),
-    (37, "Kyiv", "Kyiv marks Holodomor victims", "AP", "REPORTED"),
-    (38, "Canberra", "Matildas beat Colombia 3-1", "ABC", "REPORTED"),
+    (13, "Jerusalem", "Netanyahu offers Eisenkot rotation", "Reuters", "REPORTED"),
+    (14, "Mexico City", "Albanese reaches Mexico", "Reuters", "CONFIRMED"),
+    (15, "Gulf of Aden", "Hijackers quit Aden ship, crew safe", "UKMTO", "CONFIRMED"),
+    (16, "London", "UK pensions cyberattack confirmed", "Reuters", "CONFIRMED"),
+    (17, "Bangkok", "WHO: measles gaps leave Asia exposed", "WHO", "CONFIRMED"),
+    (18, "Istanbul", 'Halk TV "destroyed", owner says', "BBC", "REPORTED"),
+    (19, "Moscow", "460 drones target Moscow", "AFP", "REPORTED"),
+    (20, "Gaza City", "Seven killed across Gaza Friday", "AFP", "REPORTED"),
+    (21, "Bologna", "Davis Cup final today", "ATP", "ONGOING"),
+    (22, "Liverpool", "Derby day in England", "LiveScore", "ONGOING"),
+    (23, "Manchester", "Man Utd thrashed 4-0", "LiveScore", "REPORTED"),
+    (24, "Sydney", "Storms flood east Australia", "9News", "REPORTED"),
+    (25, "Sydney", "Bondi hero gets Cross of Valour", "Reuters", "CONFIRMED"),
+    (26, "Kyiv", "Zelensky: sea drones sank warship", "AP", "REPORTED"),
 ]
 
 NUMBERS = [
-    ("7,434,677", 15, "YES VOTES, TAIWAN", "NUCLEAR VOTE (62%)", INK),
-    ("38.7M", 17, "VOTERS, SPAIN", "SNAP ELECTION", INK),
-    ("1,246*", 17, "DRONES RUSSIA SAYS", "IT DOWNED \u2014 CLAIM", RED),
-    ("10 \u00b7 110", 17, "KILLED / HURT, KUNAR", "SCHOOL BLAST", INK),
-    ("$13.1BN", 17, "US BLACK FRIDAY", "ONLINE SALES", INK),
-    ("M5.0", 17, "LOS ANGELES QUAKE", "BIGGEST SINCE 2014", INK),
+    ("7,434,677", 18, "YES VOTES, TAIWAN", "NUCLEAR VOTE (62%)", INK),
+    ("38.7M", 18, "VOTERS, SPAIN", "SNAP ELECTION", INK),
+    ("10 \u00b7 110", 18, "KILLED / HURT, KUNAR", "SCHOOL BLAST", INK),
+    ("$13.1BN", 18, "US BLACK FRIDAY", "ONLINE SALES", INK),
 ]
 
-TIMELINE_L1 = ("UTC TIMELINE \u00b7 SAT 06:30 SHIP BOARDED, ADEN \u00b7 16:20 TAIWAN "
-               "COUNT FINAL \u00b7 16:30 ALBANESE IN MEXICO \u00b7 17:30 LA QUAKE M5.0")
-TIMELINE_L2 = ("SUN 08:00 SPAIN POLLS OPEN \u00b7 14:00 DAVIS CUP FINAL, BOLOGNA "
-               "\u00b7 19:00 SPAIN POLLS CLOSE")
-
 LEFT_OUT = [
-    "Macy's 100th Thanksgiving Parade, New York \u2014 Sat 28 Nov",
+    "Macy's 100th Thanksgiving Parade \u2014 Sat 28 Nov",
     "Peru Mi-17 helicopter crash, 8 killed \u2014 Thu 26 Nov",
-    "Cloud One hack (Reuters report) \u2014 Fri 27 Nov",
-    "US disabled MV Pacific Archer \u2014 Thu 26 Nov",
+    "Cloud One hack, reported by Reuters \u2014 Fri 27 Nov",
     "IRGC claim: two tankers mined in Hormuz \u2014 Thu 26 Nov",
-    "EU budget summit \u2014 Thu 27 Nov",
 ]
 
 SOURCES = ("SOURCES: Reuters, AP, BBC, AFP, Al Jazeera, The Guardian, CNN, "
            "The Times, ANI, Xinhua, USGS, UKMTO, Taiwan CEC, ITLOS, WHO, "
-           "Adobe Analytics, DWP, MSF, ATP Tour, LiveScore, 7NEWS, "
-           "Sudan Tribune, Darfur 24.")
+           "Adobe Analytics, DWP, MSF, ATP Tour, LiveScore, 7NEWS."
+)
 
 
 # ---------------------------------------------------------------- page
 def draw_badge(c, rx, y, text, color):
-    """Right-aligned badge ending at x=rx, top y, height 11."""
-    cap = 6.5
-    w = int(text_width(text, cap)) + 8
-    c.fill_rect(rx - w, y, w, 11, color)
-    c.draw_text(rx - w + 4, y + 2, text, cap, WHITE, weight=1)
+    """Right-aligned badge ending at x=rx, top y, height 12."""
+    cap = 7
+    w = int(text_width(text, cap)) + 9
+    c.fill_rect(rx - w, y, w, 12, color)
+    c.draw_text(rx - w + 4, y + 2, text, cap, WHITE, weight=0)
     return w
 
 
@@ -712,38 +691,31 @@ def draw_card(c, x, y, w, h, card):
     (num, place, cat, region, scene, headline, body, source, badges) = card
     rcolor = REGION_COLOR[region]
     c.border(x, y, w, h, INK, 1)
-    c.fill_rect(x + 1, y + 1, w - 2, 3, rcolor)
-    # Drawn scene strip.
-    SCENES[scene](c, x + 1, y + 4, w - 2, 30)
-    # Number badge over the scene.
-    c.circle(x + 15, y + 19, 11, RED)
-    c.circle(x + 15, y + 19, 11, WHITE, filled=False)
+    c.fill_rect(x + 1, y + 1, w - 2, 4, rcolor)
+    # Number badge.
+    c.circle(x + 16, y + 19, 10, RED)
+    c.circle(x + 16, y + 19, 10, WHITE, filled=False)
     ncap = 9 if num < 10 else 8
-    c.draw_text_center(x + 15, y + 19 - ncap // 2, str(num), ncap, WHITE, weight=1)
-    # Label: place and category in the region colour.
-    c.draw_text(x + 10, y + 37, place + " \u00b7 " + cat, 7.5, rcolor, weight=1)
-    # Headline: one big line if it fits, else two lines.
-    hx, hw = x + 10, w - 20
-    if text_width(headline, 13) <= hw:
-        c.draw_text(hx, y + 50, headline, 13, INK, weight=1)
-        body_y = y + 68
-    else:
-        lines = wrap_text(headline, 11, hw)
-        yy = y + 47
-        for ln in lines[:2]:
-            c.draw_text(hx, yy, ln, 11, INK, weight=1)
-            yy += 12
-        body_y = y + 73
-    # Body, at most two lines.
-    yy = body_y
-    for ln in wrap_text(body, 7.5, hw)[:2]:
-        c.draw_text(hx, yy, ln, 7.5, INK)
-        yy += 9
-    # Source line + badges, anchored at the card bottom.
-    c.draw_text(hx, y + h - 10, source, 7, GREY)
-    bx = x + w - 8
+    c.draw_text_center(x + 16, y + 19 - ncap // 2, str(num), ncap, WHITE, weight=0)
+    # Place / category, in the region colour.
+    c.draw_text(x + 32, y + 15, place + " \u00b7 " + cat, 8, rcolor, weight=0)
+    # Headline: fixed two-line block (cap 11, leading 15) so every card
+    # in a row lines up, whether the headline wraps or not.
+    hx, hw = x + 12, w - 24
+    yy = y + 34
+    for ln in wrap_text(headline, 11, hw)[:2]:
+        c.draw_text(hx, yy, ln, 11, INK, weight=0)
+        yy += 15
+    # Body: at most two lines, cap 8.5, leading 13 (>= 1.5x cap).
+    yy = y + 66
+    for ln in wrap_text(body, 8.5, hw, spacing=1)[:2]:
+        c.draw_text(hx, yy, ln, 8.5, INK, spacing=1)
+        yy += 13
+    # Source (left) + badges (right), one shared baseline row.
+    c.draw_text(hx, y + h - 14, source, 7, GREY, spacing=0.5)
+    bx = x + w - 10
     for badge in reversed(badges):
-        bx -= draw_badge(c, bx, y + h - 12, badge, BADGE_COLOR[badge]) + 4
+        bx -= draw_badge(c, bx, y + h - 15, badge, BADGE_COLOR[badge]) + 4
 
 
 def build_image():
@@ -753,84 +725,75 @@ def build_image():
     X0, X1 = 16, 1008
     CW = X1 - X0  # 992
 
-    # Kicker bar navy.
+    # Kicker bar, navy.
     c.fill_rect(X0, 16, CW, 22, NAVY)
-    c.draw_text(X0 + 8, 19, "THE WORLD IN ONE DAY", 11, WHITE, weight=1)
+    c.draw_text(X0 + 8, 19, "THE WORLD IN ONE DAY", 11, WHITE, weight=0)
     c.draw_text_right(X1 - 8, 21,
-                      "38 DATED STORIES \u00b7 10 REGIONS \u00b7 14 FIELDS \u00b7 "
-                      "ALL FROM SUNDAY 29 NOVEMBER 2026", 8, WHITE, weight=1)
+                      "26 DATED STORIES \u00b7 8 REGIONS \u00b7 "
+                      "ALL FROM SUNDAY 29 NOVEMBER 2026", 8, WHITE, weight=0)
 
-    # Masthead.
-    c.draw_text_center(W // 2, 36, "Sunday, 29 November 2026", 40, INK, weight=1)
+    # Masthead: tracked all-caps, cap 27 (was cap 40 mixed case, colliding).
+    c.draw_text_tracked(W // 2, 44, "SUNDAY, 29 NOVEMBER 2026", 27, INK,
+                        weight=0, spacing=3)
     c.hline(40, 80, W - 80, INK, 2)
     c.draw_text_center(
-        W // 2, 84,
-        "Taiwan votes nuclear back \u00b7 Spain votes today \u00b7 Three ships hit "
-        "in Hormuz \u2014 and 35 more stories from one Sunday.",
-        10, RED)
+        W // 2, 86,
+        "Taiwan votes nuclear back \u00b7 Spain votes today \u00b7 "
+        "Three ships hit in Hormuz",
+        10, RED, spacing=1)
 
-    # The day in numbers: 6 big statistics.
-    ny, nh = 98, 60
+    # The day in numbers: 4 big statistics (was 6, cramped).
+    ny, nh = 102, 48
     c.fill_rect(X0, ny, CW, nh, LIGHT)
     c.border(X0, ny, CW, nh, INK, 1)
-    cell_w = CW // 6
+    cell_w = CW // 4
     for i, (num, cap, lab1, lab2, color) in enumerate(NUMBERS):
         cx = X0 + i * cell_w
         if i:
             c.vline(cx, ny + 6, nh - 12, GREY, 1)
-        c.draw_text_center(cx + cell_w // 2, ny + 6, num, cap, color, weight=1)
-        c.draw_text_center(cx + cell_w // 2, ny + 28, lab1, 7, GREY, weight=1)
-        c.draw_text_center(cx + cell_w // 2, ny + 38, lab2, 7, GREY, weight=1)
+        c.draw_text_center(cx + cell_w // 2, ny + 7, num, cap, color, weight=0)
+        c.draw_text_center(cx + cell_w // 2, ny + 29, lab1, 7.5, GREY, weight=0)
+        c.draw_text_center(cx + cell_w // 2, ny + 39, lab2, 7.5, GREY, weight=0)
 
-    # Region bar: coloured chip + count per region.
+    # Region bar: coloured chip + count per region, one airy line.
     rx = X0
-    ry = 167
+    ry = 160
     for name, count, color in REGIONS:
-        c.fill_rect(rx, ry, 9, 9, color)
-        rx += 12
-        rx = c.draw_text(rx, ry, "%s %d" % (name, count), 8, INK, weight=1)
-        rx += 12
+        c.fill_rect(rx, ry, 10, 10, color)
+        rx += 13
+        rx = c.draw_text(rx, ry, "%s %d" % (name, count), 8.5, INK, weight=0)
+        rx += 14
 
-    # Timeline UTC: dark strip, two lines.
-    ty = 186
-    c.fill_rect(X0, ty, CW, 34, NAVY)
-    prefix = "UTC TIMELINE \u00b7 "
-    c.draw_text(X0 + 8, ty + 5, prefix, 8, GOLD, weight=1)
-    c.draw_text(X0 + 8 + int(text_width(prefix, 8)), ty + 5,
-                TIMELINE_L1[len(prefix):], 8, WHITE)
-    c.draw_text(X0 + 8 + int(text_width(prefix, 8)), ty + 17,
-                TIMELINE_L2, 8, WHITE)
-
-    # 12 lead cards: 3 columns x 4 rows.
-    cw, ch, gapx, gapy = 325, 106, 8, 6
-    y0 = 224
+    # 12 lead cards: 3 columns x 4 rows, 324 x 118, 10 px gaps.
+    cw, ch, gapx, gapy = 324, 118, 10, 10
+    y0 = 178
     for i, card in enumerate(CARDS):
         row, col = divmod(i, 3)
         draw_card(c, X0 + col * (cw + gapx), y0 + row * (ch + gapy),
                   cw, ch, card)
 
-    # "Also on Sunday" list, 13-38, two columns of 13.
-    ly = 670
-    c.draw_text(X0, ly, "ALSO ON SUNDAY \u2014 13 TO 38", 10, INK, weight=1)
-    c.draw_text_right(X1, ly + 2, "ONE LINE EACH \u00b7 SOURCE + VERDICT", 7, GREY)
+    # "Also on Sunday": 14 items, two columns, 19 px rows (cap 8.5).
+    ly = 692
+    c.draw_text(X0, ly, "ALSO ON SUNDAY \u2014 13 TO 26", 10, INK, weight=0)
+    c.draw_text_right(X1, ly + 2, "ONE LINE EACH \u00b7 SOURCE + VERDICT", 7.5, GREY, spacing=0.5)
     c.hline(X0, ly + 14, CW, INK, 1)
-    row_h = 11
-    for j, (num, city, head, src, badge) in enumerate(LIST_ITEMS):
-        col, row = divmod(j, 13)
-        lx = X0 + col * 504
-        yy = 690 + row * row_h
-        main = "%d. %s: %s (%s) \u2014 " % (num, city, head, src)
-        ex = c.draw_text(lx, yy, main, 7, INK)
-        c.draw_text(ex, yy, badge, 7, BADGE_COLOR[badge], weight=1)
+    row_h = 19
+    for j, (num, city, head, src_, badge) in enumerate(LIST_ITEMS):
+        col, row = divmod(j, 7)
+        lx = X0 + col * 496
+        yy = 714 + row * row_h
+        main = "%d. %s (%s) \u2014 " % (num, head, src_)
+        ex = c.draw_text(lx, yy, main, 8.5, INK)
+        c.draw_text(ex, yy, badge, 8.5, BADGE_COLOR[badge], weight=0)
 
     # Bottom row: world map (left) + date check (right).
-    by = 837
-    bh = 118
-    # Map.
-    mx, mw = X0, 488
-    c.draw_text(mx, by + 4, "WHERE IT HAPPENED", 9, NAVY, weight=1)
-    c.draw_text_right(mx + mw, by + 6, "PINS 1-12 = LEAD STORIES", 7, GREY)
-    map_x, map_y, map_w, map_h = mx, by + 18, mw, bh - 18
+    by = 852
+    bh = 106
+    # Map: pins 1-12 only, no city labels.
+    mx, mw = X0, 486
+    c.draw_text(mx, by + 2, "WHERE IT HAPPENED", 9, NAVY, weight=0)
+    c.draw_text_right(mx + mw, by + 4, "PINS 1-12 = LEAD STORIES", 7.5, GREY, spacing=0.5)
+    map_x, map_y, map_w, map_h = mx, by + 16, mw, bh - 16
     c.fill_rect(map_x, map_y, map_w, map_h, (185, 215, 235))
     c.border(map_x, map_y, map_w, map_h, INK, 1)
 
@@ -845,49 +808,39 @@ def build_image():
     for num, (lon, lat, dx, dy) in sorted(PINS.items()):
         px, py = to_xy(lon, lat)
         px, py = int(px + dx), int(py + dy)
-        c.circle(px, py, 8, RED)
-        c.circle(px, py, 8, WHITE, filled=False)
-        ncap = 7 if num < 10 else 6
-        c.draw_text_center(px, py - ncap // 2, str(num), ncap, WHITE, weight=1)
+        c.circle(px, py, 7, RED)
+        c.circle(px, py, 7, WHITE, filled=False)
+        ncap = 6.5 if num < 10 else 6
+        c.draw_text_center(px, py - ncap // 2, str(num), ncap, WHITE, weight=0)
 
-    # Date check box, red border.
-    dx0, dw = 520, 488
+    # Date check box, red border: 4 items + correction, one column.
+    dx0, dw = 514, 494
     c.border(dx0, by, dw, bh, RED, 2)
-    c.draw_text(dx0 + 8, by + 4, "DATE CHECK \u2014 WHAT WE LEFT OUT", 9.5, RED, weight=1)
-    yy = c.draw_block(
-        dx0 + 8, by + 16,
-        "Every story here happened, or was first reported, on Sunday 29 November "
-        "2026. Saturday 28 Nov events are in the Sunday-morning news cycle.",
-        7, INK, dw - 16, leading=10)
-    yy += 1
+    c.draw_text(dx0 + 10, by + 4, "DATE CHECK \u2014 WHAT WE LEFT OUT", 9.5, RED, weight=0)
+    yy = by + 20
     for item in LEFT_OUT:
-        c.draw_text(dx0 + 8, yy, "\u00d7 ", 7, RED, weight=1)
-        c.draw_text(dx0 + 20, yy, item, 7, INK)
-        yy += 10
+        c.draw_text(dx0 + 10, yy, "\u00d7 ", 8, RED, weight=0)
+        c.draw_text(dx0 + 22, yy, item, 8, INK)
+        yy += 13
     c.draw_block(
-        dx0 + 8, yy + 1,
+        dx0 + 10, yy + 2,
         "CORRECTION: Kyiv's overnight barrage was 113 drones \u2014 1,246 is "
         "Russia's CLAIM about drones it says it downed.",
-        7, RED, dw - 16, leading=10, weight=1)
+        8, RED, dw - 20, leading=12, weight=0)
 
-    # HOW SURE legend.
-    ly2 = 959
+    # HOW SURE legend, one short line.
+    ly2 = 966
     segs = [("HOW SURE \u2014 ", INK, 1),
-            ("CONFIRMED", GREEN, 1), (": official count or several outlets \u00b7 ", GREY, 0),
+            ("CONFIRMED", GREEN, 1), (": official count \u00b7 ", GREY, 0),
             ("REPORTED", BLUE, 1), (": one named outlet \u00b7 ", GREY, 0),
-            ("CLAIM", ORANGE, 1), (": one side's word, unverified \u00b7 ", GREY, 0),
+            ("CLAIM", ORANGE, 1), (": one side's word \u00b7 ", GREY, 0),
             ("ONGOING", PURPLE, 1), (": still developing", GREY, 0)]
     sx = X0
     for text, color, weight in segs:
-        sx = c.draw_text(sx, ly2, text, 7, color, weight=weight)
+        sx = c.draw_text(sx, ly2, text, 7.5, color, weight=weight, spacing=0.5)
 
-    # Footer: sources + drawn-scenes note.
-    fy = c.draw_block(X0, 977, SOURCES, 7, GREY, CW, leading=9)
-    c.draw_text_center(
-        W // 2, fy + 2,
-        "Scenes are drawn, not photographs \u00b7 38 dated stories \u00b7 "
-        "10 regions \u00b7 14 fields \u00b7 All from Sunday, 29 November 2026",
-        7.5, GREY)
+    # Footer: sources, wrapped, two lines max.
+    c.draw_block(X0, 980, SOURCES, 7.5, GREY, CW, leading=10)
     return c
 
 
